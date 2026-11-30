@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+c11/build/
+go/pq_verify_go
+harness/sota_compare

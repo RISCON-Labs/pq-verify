@@ -1,0 +1,35 @@
+pq-verify
+Copyright (c) 2026 RISCON Co., Ltd. and pq-verify Contributors
+
+This product is dual-licensed under MIT OR Apache-2.0 (see LICENSE-MIT and
+LICENSE-APACHE). This file is the NOTICE file referred to in Section 4(d) of
+the Apache License, Version 2.0.
+
+------------------------------------------------------------------------------
+1. NIST ACVP test vectors (vectors/*.json)
+------------------------------------------------------------------------------
+
+The eight JSON files under vectors/ are unmodified copies of
+
+    gen-val/json-files/<name>/internalProjection.json
+
+from the NIST ACVP-Server project, https://github.com/usnistgov/ACVP-Server,
+at commit 975de31eb83d87039ec88934fdc47d8c312b892d (2026-08-12). The Git blob
+hash of each file equals the upstream blob hash at that commit, and
+vectors/MANIFEST.json records the SHA-256 and size of each file.
+
+The vectors were prepared by the National Institute of Standards and
+Technology, an agency of the United States Government. See that repository for
+the terms under which NIST publishes them. NIST does not endorse this project.
+
+------------------------------------------------------------------------------
+2. No other third-party code
+------------------------------------------------------------------------------
+
+The C11 engine uses only the C standard library. The Go engine uses only the
+Go standard library and none of its crypto packages. Both implement SHA-2,
+SHA-3/SHAKE, ML-KEM, ML-DSA and SLH-DSA themselves.
+
+harness/sota_compare.c links against liboqs and harness/run_sota_comparison.py
+calls the openssl command line. Both are used only to compare results; neither
+is included in or required by the engines or the tools.

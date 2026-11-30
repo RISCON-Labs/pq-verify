@@ -1,0 +1,58 @@
+{
+  "ML-KEM-keyGen-FIPS203": {
+    "sha256": "d7a62a2c3476957f56dd8d24f9004ea6776ccfe995ffe71a65bb9506dc9c7b1b",
+    "bytes": 558841,
+    "groups": 3,
+    "tests": 75,
+    "revision": "FIPS203"
+  },
+  "ML-KEM-encapDecap-FIPS203": {
+    "sha256": "a556952ce869bb89c3a3196a701dad89647c193a34c86eafb61a9d710d5b810f",
+    "bytes": 1465634,
+    "groups": 12,
+    "tests": 165,
+    "revision": "FIPS203"
+  },
+  "ML-DSA-keyGen-FIPS204": {
+    "sha256": "e67ee6540d40e11506c3c4e3b1f79fc1cefcd49820db99fc61f87cc8ba463baf",
+    "bytes": 882437,
+    "groups": 3,
+    "tests": 75,
+    "revision": "FIPS204"
+  },
+  "ML-DSA-sigGen-FIPS204": {
+    "sha256": "72dcaf5f69853ca267ccd16af9cb40949786aca0fcfbf05d1ebeba132b93af22",
+    "bytes": 8971659,
+    "groups": 24,
+    "tests": 360,
+    "revision": "FIPS204"
+  },
+  "ML-DSA-sigVer-FIPS204": {
+    "sha256": "47cdd6314c7f746d02421ffcba89d4dbc7bb875ac49e07a029fdfc26fba55437",
+    "bytes": 4533178,
+    "groups": 12,
+    "tests": 180,
+    "revision": "FIPS204"
+  },
+  "SLH-DSA-keyGen-FIPS205": {
+    "sha256": "d7c53a1b6450087047b57aae83a5a51a0ac89ecdb23ebe071e83fbb69ae9d920",
+    "bytes": 75294,
+    "groups": 12,
+    "tests": 120,
+    "revision": "FIPS205"
+  },
+  "SLH-DSA-sigGen-FIPS205": {
+    "sha256": "62b42e7c27fda5de8a94aba2943ae413b59b6ea08141f3bc035b1eceae235dba",
+    "bytes": 38178342,
+    "groups": 72,
+    "tests": 624,
+    "revision": "FIPS205"
+  },
+  "SLH-DSA-sigVer-FIPS205": {
+    "sha256": "a013fc2104f4ed4799d96d51141f65b965969b2cf10646626a021b6d456ce792",
+    "bytes": 30731848,
+    "groups": 36,
+    "tests": 504,
+    "revision": "FIPS205"
+  }
+}
