@@ -383,21 +383,11 @@ static void sig_encode(const ml_dsa_params_t *p, const uint8_t *c_tilde, const d
     }
 }
 
-static int sig_decode(const ml_dsa_params_t *p, const uint8_t *sig, uint8_t *c_tilde,
-                      dsa_poly_t *z, dsa_poly_t *h) {
-    size_t off = 0;
-    memcpy(c_tilde, sig, p->c_tilde_bytes);
-    off += p->c_tilde_bytes;
-    int gbits = gamma1_bits(p->gamma1);
-    size_t gbytes = 32u * (size_t)gbits;
-    for (int i = 0; i < p->l; i++) {
-        if (!bit_unpack(sig + off, p->gamma1 - 1, p->gamma1, gbits, &z[i])) return 0;
-        off += gbytes;
-    }
-    const uint8_t *y = sig + off;
+static int decode_hints(const ml_dsa_params_t *p, const uint8_t *y, dsa_poly_t *h) {
+    static const dsa_poly_t ZERO_POLY = {{0}};
     int idx = 0;
     for (int i = 0; i < p->k; i++) {
-        memset(h[i].c, 0, sizeof(h[i].c));
+        h[i] = ZERO_POLY;
         int limit = y[p->omega + i];
         if (limit < idx || limit > p->omega) return 0;
         int first = idx;
@@ -411,6 +401,20 @@ static int sig_decode(const ml_dsa_params_t *p, const uint8_t *sig, uint8_t *c_t
         if (y[i] != 0) return 0;
     }
     return 1;
+}
+
+static int sig_decode(const ml_dsa_params_t *p, const uint8_t *sig, uint8_t *c_tilde,
+                      dsa_poly_t *z, dsa_poly_t *h) {
+    size_t off = 0;
+    memcpy(c_tilde, sig, p->c_tilde_bytes);
+    off += p->c_tilde_bytes;
+    int gbits = gamma1_bits(p->gamma1);
+    size_t gbytes = 32u * (size_t)gbits;
+    for (int i = 0; i < p->l; i++) {
+        if (!bit_unpack(sig + off, p->gamma1 - 1, p->gamma1, gbits, &z[i])) return 0;
+        off += gbytes;
+    }
+    return decode_hints(p, sig + off, h);
 }
 
 int ml_dsa_keygen_internal(const ml_dsa_params_t *p, const uint8_t xi[32],

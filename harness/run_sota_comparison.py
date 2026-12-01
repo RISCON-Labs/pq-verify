@@ -48,27 +48,38 @@ def _openssl_supports_pqc(openssl_bin: str) -> bool:
 
 def _der_tlv(buf: bytes, off: int) -> tuple[int, int, int]:
     """Read one DER tag-length header at `off`. Returns (tag, value offset, value length)."""
+    if off < 0 or off + 2 > len(buf):
+        raise ValueError("DER: truncated tag/length header")
     tag, first = buf[off], buf[off + 1]
     off += 2
     if first & 0x80:
         n = first & 0x7F
+        if n == 0:
+            raise ValueError("DER: indefinite length is not allowed")
+        if off + n > len(buf):
+            raise ValueError("DER: truncated multi-byte length")
         length = int.from_bytes(buf[off:off + n], "big")
         off += n
     else:
         length = first
+    if off + length > len(buf):
+        raise ValueError("DER: value length exceeds buffer")
     return tag, off, length
 
 
 def _spki_raw_public_key(der: bytes) -> bytes:
     """Return the raw public key inside a DER SubjectPublicKeyInfo (the BIT STRING payload)."""
-    tag, off, _ = _der_tlv(der, 0)
+    tag, off, outer_len = _der_tlv(der, 0)
     if tag != 0x30:
         raise ValueError("SubjectPublicKeyInfo: outer SEQUENCE expected")
+    outer_end = off + outer_len
+    if outer_end != len(der):
+        raise ValueError("SubjectPublicKeyInfo: trailing bytes after outer SEQUENCE")
     tag, alg_off, alg_len = _der_tlv(der, off)
-    if tag != 0x30:
+    if tag != 0x30 or alg_off + alg_len > outer_end:
         raise ValueError("SubjectPublicKeyInfo: AlgorithmIdentifier expected")
     tag, bits_off, bits_len = _der_tlv(der, alg_off + alg_len)
-    if tag != 0x03 or der[bits_off] != 0:
+    if tag != 0x03 or bits_len < 1 or bits_off + bits_len != outer_end or der[bits_off] != 0:
         raise ValueError("SubjectPublicKeyInfo: BIT STRING with no unused bits expected")
     return der[bits_off + 1:bits_off + bits_len]
 

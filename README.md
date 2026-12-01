@@ -19,13 +19,12 @@ Both implement SHA-2, SHA-3/SHAKE, ML-KEM, ML-DSA and SLH-DSA from the standards
 
 ## What is checked
 
-CI runs these on every push, on Ubuntu 24.04:
+CI runs three parallel jobs on every push, on Ubuntu 24.04:
 
-1. The C11 engine builds with GCC and with Clang under `-std=c11 -O3 -Wall -Wextra -Werror`.
-2. The Go engine builds, and its unit tests and batch-protocol tests pass.
-3. All 2,103 NIST ACVP test cases pass on the C11 engine.
-4. All 2,103 NIST ACVP test cases pass on the Go engine.
-5. The tool tests in `tests/` pass against the two engines built in steps 1 and 2. There is no stand-in verifier in the tests.
+1. The C11 engine builds with GCC and with Clang under `-std=c11 -O3 -Wall -Wextra -Werror`, plus an ASan+UBSan binary (`make -C c11 asan`).
+2. Four CBMC formal proofs verify constant-time helpers (`ct_memeq`, `ct_cmov`), FIPS 203 ML-KEM arithmetic (`ct_barrett_q`, `compress_d`, `decompress_d`, 12-bit canonicality), FIPS 204 ML-DSA modular rounding (`power2round`, `decompose`, `use_hint`, `center_q`), and ML-DSA hint unpacking (`decode_hints` memory safety and structural invariants), paired with four fault-injection negative controls that must fail with CBMC exit code `10`.
+3. All 2,103 NIST ACVP test cases pass on the C11 engine and all 2,103 pass on the Go engine (built and unit-tested in parallel).
+4. The tool tests and the adversarial boundary parity suite in `tests/` pass against C11 release, C11 ASan+UBSan, and Go with zero mismatches and zero sanitizer errors. There is no stand-in verifier in the tests.
 
 These are run by hand, because they are slow or need an external library. The table gives the last recorded results.
 
@@ -34,7 +33,7 @@ These are run by hand, because they are slow or need an external library. The ta
 | 1,000,000 random inputs, valid and malformed, given to both engines | `harness/million_cross_verify.py` | 0 differences, in two runs with different seeds (2026-11-30 and 2026-12-01, macOS arm64) |
 | liboqs 0.16.0 | `harness/run_sota_comparison.py` | Same shared secret for all 3 ML-KEM parameter sets. For 9 signature algorithms (ML-DSA-44/65/87 and the six SLH-DSA `f` sets), liboqs and both engines accept the valid signature and reject a changed one |
 | OpenSSL 4.1.0 | `harness/run_sota_comparison.py` | Signatures made by OpenSSL for ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128f and SLH-DSA-SHAKE-128f verify in both engines. A one-bit change is rejected by both |
-| Timing of ML-KEM-768 decapsulation, valid against tampered ciphertexts | `<engine> timing-audit` | The absolute Welch t statistic stayed below 1.2 in every recorded run, three per engine (25,000 pairs for C11, 20,000 samples for Go), against a threshold of 4.5 (2026-11-30 and 2026-12-01, macOS arm64). The value changes from run to run |
+| Timing of ML-KEM-512/768/1024 decapsulation, valid against tampered ciphertexts | `<engine> timing-audit all` | Cropped Welch `\|t\|` stayed below 1.3 across all three ML-KEM parameter sets on both engines (25,000 pairs for C11, 20,000 samples for Go), against a threshold of 4.5 (2026-12-01, macOS arm64). The value changes from run to run |
 
 ### Test vectors
 
@@ -43,7 +42,8 @@ The eight files in `vectors/` are unmodified copies of `gen-val/json-files/<name
 ## Limits
 
 - Nobody outside the project has audited this code.
-- The timing check covers one operation and is a statistical smoke test. It does not show that the code is constant-time. Key generation and signing have not been examined for side channels.
+- CBMC proofs cover arithmetic kernels, constant-time helpers, and bounded hint unpacking (`k <= 4, omega <= 4` symbolic plus full `ML_DSA_PARAMS` layout checks); full end-to-end Keccak/NTT equivalence is checked by NIST ACVP vectors and differential fuzzing, not CBMC.
+- The timing check covers ML-KEM decapsulation only and is a statistical smoke test. It does not prove constant-time execution across compilers or CPUs. Key generation and signing have not been examined for side channels.
 - The engines take keys as hexadecimal text on standard input. That suits verification and testing. It is not a way to hold long-term private keys; use a maintained library for that.
 - CI covers Linux on x86-64. macOS on arm64 has been run by hand.
 
@@ -51,14 +51,20 @@ The eight files in `vectors/` are unmodified copies of `gen-val/json-files/<name
 
 ```sh
 make -C c11                                   # builds c11/build/pq_verify_c11
+make -C c11 asan                              # builds c11/build/pq_verify_c11_asan (ASan+UBSan)
+make -C c11 cbmc && make -C c11 cbmc-negative # runs CBMC formal proofs + fault-injection negative controls
 (cd go && go build -o pq_verify_go .)         # builds go/pq_verify_go
 
 python3 harness/acvp_runner.py c11/build/pq_verify_c11 vectors
 python3 harness/acvp_runner.py go/pq_verify_go vectors
-python3 -m unittest discover -s tests -v
+PQ_VERIFY_REQUIRE_ASAN=1 python3 -m unittest discover -s tests -v
 
 # one command per line on standard input, one answer per line on standard output
 echo "KEM_EK_CHECK ML-KEM-768 <encapsulation key in hex>" | c11/build/pq_verify_c11 batch
+
+# ML-KEM decapsulation timing smoke test (single parameter set or all three)
+c11/build/pq_verify_c11 timing-audit all
+go/pq_verify_go timing-audit all
 
 # compare both engines on random inputs (count and seed are optional)
 python3 harness/million_cross_verify.py c11/build/pq_verify_c11 go/pq_verify_go 1000000 20261201

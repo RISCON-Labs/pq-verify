@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -296,10 +297,14 @@ func runBatch() {
 	}
 }
 
-// timingAudit runs 20,000 alternating valid / tampered ML-KEM-768 decapsulations.
-func timingAudit() {
+// timingAuditParam runs 20,000 alternating valid / tampered ML-KEM decapsulations.
+func timingAuditParam(algName string) error {
 	const samples = 20000
-	p := kemParam("ML-KEM-768")
+	const pairs = samples / 2
+	p := kemParam(algName)
+	if p == nil {
+		return fmt.Errorf("unknown ML-KEM parameter set: %s", algName)
+	}
 	d := make([]byte, 32)
 	z := make([]byte, 32)
 	m := make([]byte, 32)
@@ -314,54 +319,127 @@ func timingAudit() {
 		kemDecapsInternal(p, dk, c)
 		kemDecapsInternal(p, dk, bad)
 	}
-	var sum, sumsq [2]float64
-	var cnt [2]int
+	runtime.GC()
+	rawV := make([]float64, pairs)
+	rawB := make([]float64, pairs)
 	var sink byte
-	for i := 0; i < samples; i++ {
-		cls := i & 1
-		in := c
-		if cls == 1 {
-			in = bad
+	prng := uint32(0x9E3779B9)
+	for i := 0; i < pairs; i++ {
+		prng ^= prng << 13
+		prng ^= prng >> 17
+		prng ^= prng << 5
+		if (prng & 1) == 1 {
+			t0 := time.Now()
+			k := kemDecapsInternal(p, dk, c)
+			rawV[i] = float64(time.Since(t0).Nanoseconds())
+			sink ^= k[0]
+
+			t1 := time.Now()
+			k2 := kemDecapsInternal(p, dk, bad)
+			rawB[i] = float64(time.Since(t1).Nanoseconds())
+			sink ^= k2[0]
+		} else {
+			t1 := time.Now()
+			k2 := kemDecapsInternal(p, dk, bad)
+			rawB[i] = float64(time.Since(t1).Nanoseconds())
+			sink ^= k2[0]
+
+			t0 := time.Now()
+			k := kemDecapsInternal(p, dk, c)
+			rawV[i] = float64(time.Since(t0).Nanoseconds())
+			sink ^= k[0]
 		}
-		t0 := time.Now()
-		k := kemDecapsInternal(p, dk, in)
-		el := float64(time.Since(t0).Nanoseconds())
-		sink ^= k[0]
-		sum[cls] += el
-		sumsq[cls] += el * el
-		cnt[cls]++
 	}
-	var mean, vr [2]float64
-	for i := 0; i < 2; i++ {
-		n := float64(cnt[i])
-		mean[i] = sum[i] / n
-		vr[i] = (sumsq[i] - n*mean[i]*mean[i]) / (n - 1)
+	sumAll := 0.0
+	for i := 0; i < pairs; i++ {
+		sumAll += rawV[i] + rawB[i]
 	}
-	t := (mean[0] - mean[1]) / math.Sqrt(vr[0]/float64(cnt[0])+vr[1]/float64(cnt[1]))
+	cropThresh := (sumAll / float64(samples)) * 2.5
+
+	var sumRaw, sumSqRaw [2]float64
+	var sumCrop, sumSqCrop [2]float64
+	var cntCrop int
+	for i := 0; i < pairs; i++ {
+		sumRaw[0] += rawV[i]
+		sumSqRaw[0] += rawV[i] * rawV[i]
+		sumRaw[1] += rawB[i]
+		sumSqRaw[1] += rawB[i] * rawB[i]
+		if rawV[i] <= cropThresh && rawB[i] <= cropThresh {
+			sumCrop[0] += rawV[i]
+			sumSqCrop[0] += rawV[i] * rawV[i]
+			sumCrop[1] += rawB[i]
+			sumSqCrop[1] += rawB[i] * rawB[i]
+			cntCrop++
+		}
+	}
+	welch := func(s0, q0, s1, q1 float64, n int) (mean0, mean1, v0, v1, t float64) {
+		nf := float64(n)
+		mean0 = s0 / nf
+		mean1 = s1 / nf
+		v0 = (q0 - nf*mean0*mean0) / (nf - 1)
+		v1 = (q1 - nf*mean1*mean1) / (nf - 1)
+		denom := math.Sqrt(v0/nf + v1/nf)
+		if denom > 0 {
+			t = (mean0 - mean1) / denom
+		}
+		return
+	}
+	m0r, m1r, v0r, v1r, tRaw := welch(sumRaw[0], sumSqRaw[0], sumRaw[1], sumSqRaw[1], pairs)
+	m0c, m1c, _, _, tCrop := welch(sumCrop[0], sumSqCrop[0], sumCrop[1], sumSqCrop[1], cntCrop)
 	out := map[string]any{
-		"algorithm":       "ML-KEM-768 Decaps_internal",
-		"t_stat":          t,
+		"impl":            "go",
+		"algorithm":       algName + " Decaps_internal",
+		"t_stat":          tRaw,
+		"welch_t_cropped": tCrop,
+		"abs_t_lt_4_5":    math.Abs(tCrop) < 4.5,
 		"samples":         samples,
-		"mean_valid_ns":   mean[0],
-		"mean_invalid_ns": mean[1],
-		"var_valid_ns2":   vr[0],
-		"var_invalid_ns2": vr[1],
+		"retained_pairs":  cntCrop,
+		"mean_valid_ns":   m0c,
+		"mean_invalid_ns": m1c,
+		"mean_valid_raw":  m0r,
+		"mean_invalid_raw": m1r,
+		"var_valid_ns2":   v0r,
+		"var_invalid_ns2": v1r,
 		"sink":            sink,
 	}
 	b, _ := json.Marshal(out)
 	fmt.Println(string(b))
+	return nil
+}
+
+func timingAudit(target string) {
+	if target == "" {
+		target = "ML-KEM-768"
+	}
+	if target == "all" {
+		for _, alg := range []string{"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"} {
+			if err := timingAuditParam(alg); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+		}
+		return
+	}
+	if err := timingAuditParam(target); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 }
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: pq_verify_go batch | timing-audit")
+		fmt.Fprintln(os.Stderr, "usage: pq_verify_go batch | timing-audit [ML-KEM-512|ML-KEM-768|ML-KEM-1024|all]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
 	case "batch":
 		runBatch()
 	case "timing-audit":
-		timingAudit()
+		target := "ML-KEM-768"
+		if len(os.Args) >= 3 {
+			target = os.Args[2]
+		}
+		timingAudit(target)
 	default:
 		fmt.Fprintln(os.Stderr, "unknown subcommand")
 		os.Exit(2)

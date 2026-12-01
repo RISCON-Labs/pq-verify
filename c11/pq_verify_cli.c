@@ -260,15 +260,15 @@ static void welford_push(welford_t *w, double x) {
     w->m2 += delta * delta2;
 }
 
-/* DudeCT-style interleaved Welch's t-test on secret-key ML-KEM-768 decapsulation (valid vs tampered ciphertext) */
-static int run_timing_audit(void) {
-    const ml_kem_params_t *p = ml_kem_get_params("ML-KEM-768");
+/* DudeCT-style interleaved Welch's t-test on secret-key ML-KEM decapsulation (valid vs tampered ciphertext) */
+static int run_timing_audit_param(const ml_kem_params_t *p) {
+    if (!p) return 1;
     uint8_t d[32], z[32], m[32];
     for (int i = 0; i < 32; i++) { d[i] = (uint8_t)(i + 1); z[i] = (uint8_t)(i + 65); m[i] = (uint8_t)(i + 129); }
-    uint8_t ek[1184], dk[2400], ct_valid[1088], ct_bad[1088], k_out[32];
+    uint8_t ek[1568], dk[3168], ct_valid[1568], ct_bad[1568], k_out[32];
     ml_kem_keygen_internal(p, d, z, ek, dk);
     ml_kem_encaps_internal(p, ek, p->ek_bytes, m, ct_valid, k_out);
-    memcpy(ct_bad, ct_valid, sizeof(ct_valid));
+    memcpy(ct_bad, ct_valid, p->ct_bytes);
     ct_bad[0] ^= 0x01u; /* Triggers implicit rejection path */
 
     /* Warmup */
@@ -279,6 +279,10 @@ static int run_timing_audit(void) {
     const int pairs = 25000;
     uint64_t *raw_v = (uint64_t *)malloc(sizeof(uint64_t) * (size_t)pairs);
     uint64_t *raw_b = (uint64_t *)malloc(sizeof(uint64_t) * (size_t)pairs);
+    if (!raw_v || !raw_b) {
+        free(raw_v); free(raw_b);
+        return 1;
+    }
     uint32_t prng = 0x9E3779B9u;
 
     for (int i = 0; i < pairs; i++) {
@@ -306,12 +310,10 @@ static int run_timing_audit(void) {
         }
     }
 
-    /* Standard DudeCT cropped quantile (crop top 1% OS scheduler context-switch outliers symmetrically) */
-    uint64_t all_max = 0;
+    /* Standard DudeCT cropped quantile (crop top OS scheduler context-switch outliers symmetrically) */
     double sum_all = 0;
     for (int i = 0; i < pairs; i++) {
         sum_all += (double)raw_v[i] + (double)raw_b[i];
-        if (raw_v[i] > all_max) all_max = raw_v[i];
     }
     double crop_thresh = (sum_all / (2.0 * pairs)) * 2.5;
 
@@ -336,12 +338,32 @@ static int run_timing_audit(void) {
     double denom_r = sqrt((var_vr / wv_raw.n) + (var_br / wb_raw.n));
     double t_uncropped = denom_r > 0.0 ? (wv_raw.mean - wb_raw.mean) / denom_r : 0.0;
 
-    printf("{\"impl\":\"c11\",\"primitive\":\"ML-KEM-768.Decaps\",\"pairs\":%d,\"retained_pairs\":%.0f,"
+    printf("{\"impl\":\"c11\",\"primitive\":\"%s.Decaps\",\"pairs\":%d,\"retained_pairs\":%.0f,"
            "\"mean_valid_ns\":%.2f,\"mean_tampered_ns\":%.2f,\"diff_ns\":%.2f,"
            "\"welch_t_cropped\":%.4f,\"welch_t_uncropped\":%.4f,\"abs_t_lt_4_5\":%s}\n",
-           pairs, wv.n, wv.mean, wb.mean, wv.mean - wb.mean,
+           p->name, pairs, wv.n, wv.mean, wb.mean, wv.mean - wb.mean,
            t_cropped, t_uncropped, (fabs(t_cropped) < 4.5) ? "true" : "false");
+    fflush(stdout);
     return 0;
+}
+
+static int run_timing_audit(const char *target) {
+    if (!target || strcmp(target, "") == 0) {
+        return run_timing_audit_param(ml_kem_get_params("ML-KEM-768"));
+    }
+    if (strcmp(target, "all") == 0) {
+        static const char *const ALL[3] = { "ML-KEM-512", "ML-KEM-768", "ML-KEM-1024" };
+        for (int i = 0; i < 3; i++) {
+            if (run_timing_audit_param(ml_kem_get_params(ALL[i])) != 0) return 1;
+        }
+        return 0;
+    }
+    const ml_kem_params_t *p = ml_kem_get_params(target);
+    if (!p) {
+        fprintf(stderr, "Unknown ML-KEM parameter set: %s (expected ML-KEM-512|ML-KEM-768|ML-KEM-1024|all)\n", target);
+        return 1;
+    }
+    return run_timing_audit_param(p);
 }
 
 int main(int argc, char **argv) {
@@ -349,8 +371,8 @@ int main(int argc, char **argv) {
         return run_batch();
     }
     if (argc >= 2 && strcmp(argv[1], "timing-audit") == 0) {
-        return run_timing_audit();
+        return run_timing_audit(argc >= 3 ? argv[2] : "ML-KEM-768");
     }
-    fprintf(stderr, "Usage: %s <batch|timing-audit>\n", argv[0]);
+    fprintf(stderr, "Usage: %s <batch|timing-audit [ML-KEM-512|ML-KEM-768|ML-KEM-1024|all]>\n", argv[0]);
     return 1;
 }
