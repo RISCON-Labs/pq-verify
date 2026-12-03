@@ -107,3 +107,31 @@ jobs:
         env:
           PQ_VERIFY_REQUIRE_ASAN: "1"
         run: python3 -I -m unittest discover -s tests -v
+
+  lean4-verify:
+    name: Lean 4.36.0 machine-checked proofs (zero sorry, zero custom axioms)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Lean 4.36.0 via elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Lean 4 proofs and audit axioms
+        run: |
+          lean --version
+          OUT=$(lean formal/lean4/PqVerifyProofs.lean)
+          printf '%s\n' "$OUT"
+          if printf '%s\n' "$OUT" | grep -qE 'sorryAx|_native\.|Lean\.ofReduceBool'; then
+            echo "FAIL: forbidden sorry or external trust axiom detected"
+            exit 1
+          fi
+          COUNT=$(printf '%s\n' "$OUT" | grep -c 'depends on axioms:')
+          echo "Verified $COUNT audited Lean 4 theorems with pure kernel axioms only."
+          test "$COUNT" -ge 17

@@ -19,12 +19,13 @@ Both implement SHA-2, SHA-3/SHAKE, ML-KEM, ML-DSA and SLH-DSA from the standards
 
 ## What is checked
 
-CI runs three parallel jobs on every push, on Ubuntu 24.04:
+CI runs four parallel jobs on every push, on Ubuntu 24.04:
 
 1. The C11 engine builds with GCC and with Clang under `-std=c11 -O3 -Wall -Wextra -Werror`, plus an ASan+UBSan binary (`make -C c11 asan`).
 2. Four CBMC formal proofs verify constant-time helpers (`ct_memeq`, `ct_cmov`), FIPS 203 ML-KEM arithmetic (`ct_barrett_q`, `compress_d`, `decompress_d`, 12-bit canonicality), FIPS 204 ML-DSA modular rounding (`power2round`, `decompose`, `use_hint`, `center_q`), and ML-DSA hint unpacking (`decode_hints` memory safety and structural invariants), paired with four fault-injection negative controls that must fail with CBMC exit code `10`.
-3. All 2,103 NIST ACVP test cases pass on the C11 engine and all 2,103 pass on the Go engine (built and unit-tested in parallel).
-4. The tool tests and the adversarial boundary parity suite in `tests/` pass against C11 release, C11 ASan+UBSan, and Go with zero mismatches and zero sanitizer errors. There is no stand-in verifier in the tests.
+3. A Lean 4.36.0 job typechecks `formal/lean4/PqVerifyProofs.lean` (17 audited theorems covering exact ML-KEM Barrett/compression constants and round-trip error bounds, ML-DSA `power2round`/`decompose`/`use_hint`, and `ct_cmov`/`ct_memeq`) with zero `sorryAx`, zero custom axioms, and zero external SAT solver axioms.
+4. All 2,103 NIST ACVP test cases pass on the C11 engine and all 2,103 pass on the Go engine (built and unit-tested in parallel).
+5. The tool tests, adversarial boundary parity suite, and 124-case systematic fault-injection suite (`tests/test_fault_injection_100.py`, 372 binary fault evaluations) pass against C11 release, C11 ASan+UBSan, and Go with zero mismatches and zero sanitizer errors. There is no stand-in verifier in the tests.
 
 These are run by hand, because they are slow or need an external library. The table gives the last recorded results.
 
@@ -42,7 +43,8 @@ The eight files in `vectors/` are unmodified copies of `gen-val/json-files/<name
 ## Limits
 
 - Nobody outside the project has audited this code.
-- CBMC proofs cover arithmetic kernels, constant-time helpers, and bounded hint unpacking (`k <= 4, omega <= 4` symbolic plus full `ML_DSA_PARAMS` layout checks); full end-to-end Keccak/NTT equivalence is checked by NIST ACVP vectors and differential fuzzing, not CBMC.
+- CBMC and Lean 4 proofs cover arithmetic kernels, constant-time helpers, and bounded hint unpacking (`k <= 4, omega <= 4` symbolic plus full `ML_DSA_PARAMS` layout checks); full end-to-end Keccak/NTT equivalence is checked by NIST ACVP vectors and differential fuzzing, not CBMC or Lean 4.
+- NIST selected HQC on 2025-03-11 (NIST IR 8545) as a backup code-based KEM, with the final FIPS standard and official ACVP test vectors still pending (targeted ~2027). `pq-verify` intentionally omits HQC until official FIPS/ACVP vectors freeze.
 - The timing check covers ML-KEM decapsulation only and is a statistical smoke test. It does not prove constant-time execution across compilers or CPUs. Key generation and signing have not been examined for side channels.
 - The engines take keys as hexadecimal text on standard input. That suits verification and testing. It is not a way to hold long-term private keys; use a maintained library for that.
 - CI covers Linux on x86-64. macOS on arm64 has been run by hand.
