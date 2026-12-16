@@ -1,6 +1,6 @@
 # Lean 4 Machine-Checked Proofs (`PqVerifyProofs.lean`)
 
-Machine-checked proofs verified with **Lean 4.36.0** using pure kernel axioms only (`[propext, Classical.choice, Quot.sound]` / `[propext, Quot.sound]` — **zero `sorryAx`, zero custom axioms, zero external SAT solver axioms**).
+Machine-checked proofs verified with **Lean 4.36.0** using pure kernel axioms only (`[propext, Classical.choice, Quot.sound]` or `[propext, Quot.sound]`), with **zero `sorryAx`, zero custom axioms, and zero external SAT solver axioms**.
 
 ## Proved Theorems (17 audited theorems)
 1. **FIPS 203 ML-KEM (`c11/ml_kem.c`)**:

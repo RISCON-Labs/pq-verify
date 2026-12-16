@@ -29,12 +29,12 @@ CI runs four parallel jobs on every push, on Ubuntu 24.04:
 
 These are run by hand, because they are slow or need an external library. The table gives the last recorded results.
 
-| Check | How | Result |
+| Check | Script / command | Result |
 |---|---|---|
-| 1,000,000 random inputs, valid and malformed, given to both engines | `harness/million_cross_verify.py` | 0 differences, in two runs with different seeds (2026-11-30 and 2026-12-01, macOS arm64) |
-| liboqs 0.16.0 | `harness/run_sota_comparison.py` | Same shared secret for all 3 ML-KEM parameter sets. For 9 signature algorithms (ML-DSA-44/65/87 and the six SLH-DSA `f` sets), liboqs and both engines accept the valid signature and reject a changed one |
-| OpenSSL 4.1.0 | `harness/run_sota_comparison.py` | Signatures made by OpenSSL for ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128f and SLH-DSA-SHAKE-128f verify in both engines. A one-bit change is rejected by both |
-| Timing of ML-KEM-512/768/1024 decapsulation, valid against tampered ciphertexts | `<engine> timing-audit all` | Cropped Welch `\|t\|` stayed below 1.3 across all three ML-KEM parameter sets on both engines (25,000 pairs for C11, 20,000 samples for Go), against a threshold of 4.5 (2026-12-01, macOS arm64). The value changes from run to run |
+| 1,000,000 random inputs | `harness/million_cross_verify.py` | 0 differences across valid and malformed inputs in two seeded runs (2026-11-30 and 2026-12-01, macOS arm64) |
+| liboqs 0.16.0 | `harness/run_sota_comparison.py` | Matching secret on all 3 ML-KEM sets; all 9 signature sets (ML-DSA-44/65/87, six SLH-DSA `f` sets) pass valid and reject altered |
+| OpenSSL 4.1.0 | `harness/run_sota_comparison.py` | OpenSSL ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128f, and SLH-DSA-SHAKE-128f signatures pass both engines; one-bit edits fail both |
+| ML-KEM decap timing | `<engine> timing-audit all` | ML-KEM-512/768/1024 valid vs. tampered: cropped Welch `\|t\|` < 1.3 on both engines (25,000 C11 pairs, 20,000 Go samples; threshold 4.5; 2026-12-01, macOS arm64; varies) |
 
 ### Test vectors
 
